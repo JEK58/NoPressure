@@ -1,5 +1,7 @@
+/** @jest-environment node */
+
 interface Position {
-  position: number;
+  position: string | number;
   score?: string;
   leadingPoints?: string;
 }
@@ -12,11 +14,14 @@ const headers = {
   // Authorization: env.API_KEY,
 };
 
-it("finds the correct number of event platforms", async () => {
+it("lists all three platforms and includes PWC events", async () => {
   const res = await fetch("http://localhost:3000/api/v1/comps", { headers });
-  const comps = (await res.json()) as unknown[];
+  const platforms = (await res.json()) as { name: string; comps: unknown[] }[];
 
-  expect(comps.length).toBe(3);
+  expect(platforms).toHaveLength(3);
+  const latest = platforms.find((p) => p.name === "PWC")?.comps[0];
+  expect(latest).toHaveProperty("id", expect.any(String));
+  expect(latest).toHaveProperty("name", expect.any(String));
 });
 
 it("finds all pilots in a Flyevent comp", async () => {
@@ -87,7 +92,7 @@ it("finds the correct position for a pilot in a Flymaster group", async () => {
   const pilotId = "168498";
   const groupId = "5444";
 
-  const expectedPosition = "?";
+  const expectedPosition = 23;
   const expectedScore = undefined;
 
   const res = await fetch(
@@ -100,18 +105,21 @@ it("finds the correct position for a pilot in a Flymaster group", async () => {
   expect(position.score).toBe(expectedScore);
 });
 
-it("finds the correct position for a pilot in a PWC", async () => {
-  const pilotId = "44";
-
-  const expectedPosition = "1";
-  const expectedleadingPoints = "166.2";
-
+it("looks up the latest PWC position by pilot number alone", async () => {
   const res = await fetch(
-    `http://localhost:3000/api/v1/pwc/position?pilotId=${pilotId}`,
+    "http://localhost:3000/api/v1/pwc/position?pilotId=44",
     { headers },
   );
+  expect(res.status).toBe(200);
   const position = (await res.json()) as Position;
+  // The field of pilots changes with each competition.
+  expect(position.position).toMatch(/^(\d+|\?)$/);
+});
 
-  expect(position.position).toBe(expectedPosition);
-  expect(position.leadingPoints).toBe(expectedleadingPoints);
+it("rejects a non-numeric PWC pilot number", async () => {
+  const res = await fetch(
+    "http://localhost:3000/api/v1/pwc/position?pilotId=44x",
+    { headers },
+  );
+  expect(res.status).toBe(400);
 });

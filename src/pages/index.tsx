@@ -10,7 +10,7 @@ const Home: NextPage = () => {
 
   const platforms = [
     { name: "Flymaster", id: 1 },
-    // { name: "PWC", id: 3 },
+    { name: "PWC", id: 3 },
   ];
 
   const listPlatforms = platforms.map((platform) => {

@@ -1,15 +1,20 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getFlyeventGroups } from "@/server/api/routers/flyevent";
 import { getFlymasterGroups } from "@/server/api/routers/flymaster";
+import { getPwcEvents } from "@/server/pwc";
 
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
   try {
-    const [flyevent, flymaster] = await Promise.all([
+    const [flyevent, flymaster, pwc] = await Promise.all([
       getFlyeventGroups(),
       getFlymasterGroups(),
+      getPwcEvents().catch((error) => {
+        console.error(error);
+        return [];
+      }),
     ]);
 
     const comps = [
@@ -26,6 +31,7 @@ export default async function handler(
       {
         name: "PWC",
         endpoint: "/pwc",
+        comps: pwc,
       },
     ];
     res.status(200).json(comps);

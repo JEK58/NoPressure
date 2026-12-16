@@ -3,7 +3,7 @@ import { getPilotPosition } from "@/server/api/routers/pwc";
 import { z } from "zod";
 
 export const querySchema = z.object({
-  pilotId: z.string(),
+  pilotId: z.string().regex(/^\d+$/),
 });
 
 export default async function handler(
@@ -11,19 +11,8 @@ export default async function handler(
   res: NextApiResponse,
 ) {
   try {
-    const queryParams = querySchema.parse(req.query);
-    const { pilotId } = queryParams;
-
-    // Check if groupId is a valid number (in string format)
-    if (!/^\d+$/.test(pilotId)) {
-      res.status(400).json({
-        error: "groupId and pilotId must be a valid number (in string format)",
-      });
-    }
-
+    const { pilotId } = querySchema.parse(req.query);
     const position = await getPilotPosition(pilotId);
-    if (!position) throw new Error("Failed to load data");
-
     res.status(200).json(position);
   } catch (error) {
     if (error instanceof z.ZodError) {

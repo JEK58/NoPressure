@@ -1,0 +1,160 @@
+/** @jest-environment node */
+
+import { getPilotPosition, pwcRouter } from "@/server/api/routers/pwc";
+import { fetchLatestPwcResults, getPwcEvents } from "@/server/pwc";
+import { kv } from "@vercel/kv";
+
+jest.mock("@vercel/kv", () => ({
+  kv: { get: jest.fn(), set: jest.fn() },
+}));
+
+const index = "https://scoring.pwca.org/";
+const eventUrl = index + "superfinal-2025/";
+const events = `
+  <h2><a href="valadares-2026">Valadares 2026</a></h2>
+  <h2><a href="superfinal-2025">SUPERFINAL 2025</a></h2>
+  <h2><a href="https://example.com/other">Other</a></h2>`;
+const tasks = `
+  <a href="pilots.html">List of pilots</a>
+  <a href="task10.html"><span>Task10</span> - <span>2026-05-25</span></a>
+  <a href="task9.html">Task9 - 2026-05-24</a>
+  <a href="task10f.html">Female</a>
+  <a href="task10t.html">Teams</a>
+  <a href="ranking0.html">Overall</a>`;
+const standings = `
+  <table class="result">
+    <tr><th>#</th><th>Id</th><th>Name</th><th>Lead.<br>points</th><th>Total<br>points</th></tr>
+    <tr><td>1</td><td>44</td><td>A</td><td>166.2</td><td>970.0</td></tr>
+    <tr><td>2</td><td>611</td><td>B</td><td> 85.9 </td><td>950.0</td></tr>
+  </table>`;
+
+function mockScoring(pages: Record<string, string | number> = {}) {
+  const site: Record<string, string | number> = {
+    [index]: events,
+    [eventUrl]: tasks,
+    [eventUrl + "task10.html"]: standings,
+    ...pages,
+  };
+  return jest.spyOn(global, "fetch").mockImplementation((url) => {
+    const page = site[String(url)];
+    if (page === undefined)
+      throw new Error(`Unexpected request for ${String(url)}`);
+    return Promise.resolve(
+      typeof page === "number"
+        ? new Response(null, { status: page })
+        : new Response(page),
+    );
+  });
+}
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.resetAllMocks();
+});
+
+it("uses the last published event even when its season year is earlier", async () => {
+  mockScoring();
+  await expect(getPwcEvents()).resolves.toEqual([
+    { id: "superfinal-2025", name: "SUPERFINAL 2025" },
+    { id: "valadares-2026", name: "Valadares 2026" },
+  ]);
+});
+
+it("selects the latest open task and reads PWC Id, rank and decimal leading points", async () => {
+  mockScoring();
+  const { task, scores } = await fetchLatestPwcResults();
+  expect(task).toEqual({
+    number: 10,
+    date: "2026-05-25",
+    url: eventUrl + "task10.html",
+  });
+  expect(scores["44"]).toEqual({
+    position: "1",
+    leadingPoints: "166.2",
+    percentage: "100",
+  });
+  expect(scores["611"]).toEqual({
+    position: "2",
+    leadingPoints: "85.9",
+    percentage: "52",
+  });
+});
+
+it("uses the latest date and keeps a live rank before leading points are available", async () => {
+  mockScoring({
+    [eventUrl]: tasks + '<a href="task8.html">Task8 - 2026-05-26</a>',
+    [eventUrl + "task8.html"]: `
+      <table class="result">
+        <tr><th>Id</th><th>#</th><th>Status</th></tr>
+        <tr><td>44</td><td>6</td><td>Flying</td></tr>
+      </table>`,
+  });
+  await expect(getPilotPosition("0044")).resolves.toEqual({ position: "6" });
+});
+
+it("skips missing or unscored days, alerts and non-pilot tables", async () => {
+  mockScoring({
+    [eventUrl]: tasks + '<a href="task11.html">Task11 - 2026-05-26</a>',
+    [eventUrl + "task11.html"]: 404,
+    [eventUrl + "task10.html"]: `
+      <table class="result">
+        <tr><th>#</th><th>Id</th><th>Lead.<br>points</th></tr>
+        <tr><td>—</td><td>44</td><td></td></tr>
+      </table>`,
+    [eventUrl + "task9.html"]: `
+      <h2>Alerts</h2>
+      <table class="result"><tr><th>#</th><th>Id</th><th>Alert</th></tr></table>
+      <table class="result"><tr><th>No</th><th>Id</th></tr></table>
+      <table class="result">
+        <tr><th>#</th><th>Id</th><th>Lead. points</th></tr>
+        <tr><td>3</td><td>44</td><td>0.0</td></tr>
+        <tr><td>3</td><td>45</td><td>—</td></tr>
+      </table>`,
+  });
+  const { task, scores } = await fetchLatestPwcResults();
+  expect(task?.number).toBe(9);
+  expect(scores["44"]).toEqual({
+    position: "3",
+    leadingPoints: "0.0",
+    percentage: "0",
+  });
+  expect(scores["45"]).toEqual({ position: "3" });
+});
+
+it("does not reuse another competition's results before the first task", async () => {
+  mockScoring({ [eventUrl]: '<a href="pilots.html">List of pilots</a>' });
+  await expect(getPilotPosition("44")).resolves.toEqual({ position: "?" });
+});
+
+it("shares the selected task across pilots and never looks up an absent pilot on a different day", async () => {
+  jest.replaceProperty(process, "env", {
+    ...process.env,
+    KV_REST_API_URL: "https://example.com",
+    KV_REST_API_TOKEN: "mock",
+  });
+  const fetchMock = mockScoring();
+  const caller = pwcRouter.createCaller({});
+  const current = await caller.current();
+  expect(current.task?.number).toBe(10);
+  expect(current).not.toHaveProperty("scores");
+  expect(kv.set).toHaveBeenCalledWith(
+    "pwc:latest",
+    expect.objectContaining(current),
+    { ex: 60 },
+  );
+  jest.mocked(kv.get).mockResolvedValue(jest.mocked(kv.set).mock.calls[0]?.[1]);
+  await expect(caller.position({ pilotNumber: "44" })).resolves.toEqual({
+    position: "1",
+    leadingPoints: "166.2",
+    percentage: "100",
+  });
+  await expect(caller.position({ pilotNumber: "1" })).resolves.toEqual({
+    position: "?",
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("propagates upstream errors instead of treating them as a new score", async () => {
+  mockScoring({ [eventUrl + "task10.html"]: 503 });
+  await expect(getPilotPosition("44")).rejects.toThrow("503");
+});
