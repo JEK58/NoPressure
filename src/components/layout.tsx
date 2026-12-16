@@ -14,7 +14,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         />
         {/* <link rel="icon" href="/favicon.ico" /> */}
       </Head>
-      <main className="flex min-h-screen flex-col items-center justify-start bg-gradient-to-b from-[#15162c] to-[#167caf]">
+      <main className="flex min-h-screen flex-col items-center justify-start bg-linear-to-b from-[#15162c] to-[#167caf]">
         <div className="container flex flex-col items-center justify-center gap-12 px-4 py-16">
           <div>
             <Link href="/">

@@ -45,10 +45,10 @@ function mockScoring(pages: Record<string, string | number> = {}) {
     [eventUrl + "task10.html"]: standings,
     ...pages,
   };
-  return jest.spyOn(global, "fetch").mockImplementation((url) => {
-    const page = site[String(url)];
-    if (page === undefined)
-      throw new Error(`Unexpected request for ${String(url)}`);
+  return jest.spyOn(global, "fetch").mockImplementation((input) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    const page = site[url];
+    if (page === undefined) throw new Error(`Unexpected request for ${url}`);
     return Promise.resolve(
       typeof page === "number"
         ? new Response(null, { status: page })

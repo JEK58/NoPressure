@@ -19,6 +19,7 @@ export default async function handler(
       res
         .status(400)
         .json({ error: "groupId must be a valid number (in string format)" });
+      return;
     }
 
     const id = parseInt(groupId);

@@ -40,7 +40,7 @@ export const getPilots = async () => {
     const data = JSON.parse(repairedJson) as unknown;
 
     // Simple check if data looks like expected
-    if (!Array.isArray(data)) throw "Live data is not looking plausible";
+    if (!Array.isArray(data)) throw new Error("Live data is not looking plausible");
 
     const pilots: { name: string; id: number }[] = data
       .slice(3)
@@ -81,7 +81,7 @@ export const getPilotPosition = async (pilotId: string) => {
   const data = JSON.parse(repairedJson) as string[][][];
 
   // Simple check if data looks like expected
-  if (!Array.isArray(data)) throw "Live data is not looking plausible";
+  if (!Array.isArray(data)) throw new Error("Live data is not looking plausible");
 
   const pilots = data.slice(3).filter((el) => {
     if (!Array.isArray(el)) return;

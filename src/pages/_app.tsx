@@ -4,17 +4,17 @@ import PlausibleProvider from "next-plausible";
 import { api } from "@/utils/api";
 
 import "@/styles/globals.css";
-import { env } from "@/env.mjs";
-
-console.log("Plausible URL: " + env.NEXT_PUBLIC_PLAUSIBLE_URL);
+const scriptProps = {
+  defer: true,
+  "data-domain": "no-pressure.app",
+  "data-api": "/proxy/api/event",
+};
 
 const MyApp: AppType = ({ Component, pageProps }) => {
   return (
-    <>
-      <PlausibleProvider domain="no-pressure.app">
-        <Component {...pageProps} />
-      </PlausibleProvider>
-    </>
+    <PlausibleProvider scriptProps={scriptProps}>
+      <Component {...pageProps} />
+    </PlausibleProvider>
   );
 };
 

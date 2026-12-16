@@ -14,7 +14,7 @@ const FlyeventGroups = () => {
     { groupId: selectedComp },
     {
       enabled: !!selectedComp,
-      cacheTime: 60 * 1000, // 1 minute
+      gcTime: 60 * 1000, // 1 minute
       refetchOnWindowFocus: false,
     },
   );

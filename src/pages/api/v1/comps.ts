@@ -35,7 +35,7 @@ export default async function handler(
       },
     ];
     res.status(200).json(comps);
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: "failed to load data" });
   }
 }

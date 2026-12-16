@@ -36,17 +36,24 @@ it("finds all pilots in a Flyevent comp", async () => {
   expect(comps.length).toBe(expectedNumPilots);
 });
 
-it("it rejects if the groupId is not a valid number", async () => {
-  const id = "F2413";
-  const expectedError = "groupId must be a valid number (in string format)";
+describe.each(["flyevent", "flymaster"])("%s validation", (platform) => {
+  const baseUrl = `http://localhost:3000/api/v1/${platform}`;
 
-  const res = await fetch(
-    `http://localhost:3000/api/v1/flyevent/pilots?groupId=${id}`,
-    { headers },
-  );
-  const error = (await res.json()) as ErrorResponse;
+  it("rejects a non-numeric group ID", async () => {
+    const res = await fetch(`${baseUrl}/pilots?groupId=F2413`, { headers });
+    expect(res.status).toBe(400);
+    const error = (await res.json()) as ErrorResponse;
+    expect(error.error).toBe(
+      "groupId must be a valid number (in string format)",
+    );
+  });
 
-  expect(error.error).toBe(expectedError);
+  it("rejects a non-numeric pilot ID", async () => {
+    const res = await fetch(`${baseUrl}/position?groupId=2413&pilotId=1x`, {
+      headers,
+    });
+    expect(res.status).toBe(400);
+  });
 });
 
 it("finds all pilots in a Flymaster comp", async () => {
