@@ -144,10 +144,66 @@ it("identifies pilots by PWC Id before the first task without reusing older scor
 });
 
 it("keeps the task available when the pilot list is missing", async () => {
-  mockScoring({ [eventUrl + "pilots.html"]: 404 });
-  const current = await router.pwcRouter.createCaller({}).current();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(0);
+  const fetchMock = mockScoring({ [eventUrl + "pilots.html"]: 404 });
+  const caller = router.pwcRouter.createCaller({});
+  const current = await caller.current();
   expect(current.pilots).toBeNull();
   expect(current.task?.number).toBe(10);
+  await caller.current();
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  clock.mockReturnValue(60_000);
+  await caller.current();
+  expect(fetchMock).toHaveBeenCalledTimes(8);
+});
+
+it("shares concurrent pilot lookups and refreshes the roster after five minutes", async () => {
+  const clock = jest.spyOn(Date, "now").mockReturnValue(0);
+  const fetchMock = mockScoring();
+  const caller = router.pwcRouter.createCaller({});
+  const [first, second] = await Promise.all([
+    caller.current(),
+    caller.current(),
+  ]);
+  expect(first.pilots?.[44]).toBe("María López");
+  expect(second.pilots).toEqual(first.pilots);
+  const rosterRequests = () =>
+    fetchMock.mock.calls.filter(([url]) => url === eventUrl + "pilots.html");
+  expect(rosterRequests()).toHaveLength(1);
+  clock.mockReturnValue(299_999);
+  await caller.current();
+  expect(rosterRequests()).toHaveLength(1);
+  clock.mockReturnValue(300_000);
+  await caller.current();
+  expect(rosterRequests()).toHaveLength(2);
+});
+
+it("loads a different roster as soon as the latest competition changes", async () => {
+  const clock = jest.spyOn(Date, "now").mockReturnValue(0);
+  const fetchMock = mockScoring({
+    [index + "next-event/"]: '<a href="pilots.html">List of pilots</a>',
+    [index + "next-event/pilots.html"]: roster.replace(
+      "María  López",
+      "Pat Lee",
+    ),
+  });
+  const caller = router.pwcRouter.createCaller({});
+  expect((await caller.current()).pilots?.[44]).toBe("María López");
+  clock.mockReturnValue(60_000);
+  fetchMock.mockResolvedValueOnce(
+    new Response('<h2><a href="next-event">Next event</a></h2>'),
+  );
+  expect((await caller.current()).pilots?.[44]).toBe("Pat Lee");
+});
+
+it("retries a failed pilot request without waiting for cache expiry", async () => {
+  const { getPwcPilots } = await import("@/server/pwc");
+  const event = { id: "superfinal-2025", name: "SUPERFINAL 2025" };
+  mockScoring().mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(getPwcPilots(event)).rejects.toThrow("503");
+  await expect(getPwcPilots(event)).resolves.toMatchObject({
+    44: "María López",
+  });
 });
 
 it("shares the selected task across pilots and never looks up an absent pilot on a different day", async () => {
