@@ -6,13 +6,7 @@ export function Position() {
   const router = useRouter();
   const data = router.query.data;
 
-  let groupId = undefined;
-  let pilotId = undefined;
-  let blindmode = undefined;
-
-  if (Array.isArray(data)) {
-    [groupId, pilotId, blindmode] = data;
-  }
+  const [groupId, pilotId] = Array.isArray(data) ? data : [];
 
   const position = api.flyevent.position.useQuery(
     { groupId: groupId ?? "99999", pilotId: pilotId ?? "99999" },
@@ -26,7 +20,6 @@ export function Position() {
     <>
       <Widget
         data={position.data}
-        blindmode={blindmode === "iamold"}
         isFetching={position.isFetching}
         dataUpdatedAt={position.dataUpdatedAt}
       />

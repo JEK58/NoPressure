@@ -6,13 +6,7 @@ export function Position() {
   const router = useRouter();
   const data = router.query.data;
 
-  let groupId = undefined;
-  let trackerSerial = undefined;
-  let blindmode = undefined;
-
-  if (Array.isArray(data)) {
-    [groupId, trackerSerial, blindmode] = data;
-  }
+  const [groupId, trackerSerial] = Array.isArray(data) ? data : [];
 
   const position = api.flymaster.position.useQuery(
     { groupId: groupId ?? "99999", trackerSerial: trackerSerial ?? "99999" },
@@ -25,7 +19,6 @@ export function Position() {
   return (
     <Widget
       data={position.data}
-      blindmode={blindmode == "iamold"}
       isFetching={position.isFetching}
       dataUpdatedAt={position.dataUpdatedAt}
     />

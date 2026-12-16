@@ -6,12 +6,7 @@ export function PWC() {
   const router = useRouter();
   const data = router.query.data;
 
-  let pilotNumber = undefined;
-  let blindmode = undefined;
-
-  if (Array.isArray(data)) {
-    [pilotNumber, blindmode] = data;
-  }
+  const [pilotNumber] = Array.isArray(data) ? data : [];
 
   const position = api.pwc.position.useQuery(
     { pilotNumber: pilotNumber ?? "99999" },
@@ -24,7 +19,6 @@ export function PWC() {
   return (
     <Widget
       data={position.data}
-      blindmode={blindmode === "iamold"}
       isFetching={position.isFetching}
       dataUpdatedAt={position.dataUpdatedAt}
     />

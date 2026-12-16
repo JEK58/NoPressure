@@ -7,12 +7,7 @@ export function Position() {
   const data = router.query.data;
   console.log("🚀 ~ data:", data);
 
-  let pilotId = undefined;
-  let blindmode = undefined;
-
-  if (Array.isArray(data)) {
-    [pilotId, blindmode] = data;
-  }
+  const [pilotId] = Array.isArray(data) ? data : [];
 
   console.log("🚀 ~ pilotId:", pilotId);
   const position = api.compcheck.position.useQuery(
@@ -27,7 +22,6 @@ export function Position() {
     <>
       <Widget
         data={position.data}
-        blindmode={blindmode === "iamold"}
         isFetching={position.isFetching}
         dataUpdatedAt={position.dataUpdatedAt}
       />

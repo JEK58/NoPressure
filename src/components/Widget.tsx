@@ -8,19 +8,14 @@ interface Props {
     percentage?: string | number;
   };
   isFetching?: boolean;
-  blindmode?: boolean;
   dataUpdatedAt?: number;
 }
 
 const Widget = (props: Props) => {
   const [stale, setStale] = useState(false);
 
-  const h1Size = props.blindmode ? "text-7xl" : "text-4xl";
-  const staleColor = stale ? "text-red-700" : "";
-  const h1Class = `${h1Size} ${staleColor} font-bold mb-0 `;
-
-  const h2size = props.blindmode ? "text-2xl" : "text-lg";
-  const h2Class = `${h2size} ${staleColor} text-gray-700 font-semibold`;
+  const h1Class = `mb-0 text-7xl font-bold ${stale ? "text-red-700" : ""}`;
+  const h2Class = `text-2xl font-semibold ${stale ? "text-red-700" : "text-gray-700"}`;
 
   useEffect(() => {
     // Check if data is older than 3 minutes
