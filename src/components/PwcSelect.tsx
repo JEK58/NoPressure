@@ -1,5 +1,6 @@
 import { api } from "@/utils/api";
 import { useState } from "react";
+import { BiCheck } from "react-icons/bi";
 import WidgetURL from "./WidgetURL";
 
 const PwcSelect = () => {
@@ -7,7 +8,9 @@ const PwcSelect = () => {
   const current = api.pwc.current.useQuery(undefined, {
     refetchInterval: 60_000,
   });
-  const { event, task } = current.data ?? {};
+  const { event, task, pilots } = current.data ?? {};
+  const validNumber = /^\d+$/.test(pilotNumber);
+  const pilotName = validNumber ? pilots?.[Number(pilotNumber)] : undefined;
 
   return (
     <>
@@ -35,6 +38,7 @@ const PwcSelect = () => {
       </label>
       <input
         id="pwc-number"
+        aria-describedby="pwc-pilot"
         autoFocus
         type="text"
         inputMode="numeric"
@@ -43,8 +47,30 @@ const PwcSelect = () => {
         onChange={(event) => setPilotNumber(event.target.value.trim())}
         placeholder="PWC Pilot Number"
       />
-      {/^\d+$/.test(pilotNumber) && (
-        <WidgetURL url={`${window.location.origin}/pwc/${pilotNumber}`} />
+      <div id="pwc-pilot" role="status" className="mt-2 text-gray-200">
+        {pilotNumber && !validNumber && "Enter digits only."}
+        {pilotName && (
+          <span className="flex items-center gap-1 font-semibold text-white">
+            <BiCheck
+              aria-hidden
+              className="shrink-0 text-2xl text-emerald-300"
+            />
+            {pilotName}
+          </span>
+        )}
+        {validNumber &&
+          !pilotName &&
+          (current.isLoading
+            ? "Checking the pilot list…"
+            : pilots
+              ? "No pilot with this number in the current competition."
+              : "Pilot list unavailable. Check your number before copying.")}
+      </div>
+      {validNumber && (
+        <WidgetURL
+          url={`${window.location.origin}/pwc/${pilotNumber}`}
+          showDivider={false}
+        />
       )}
     </>
   );

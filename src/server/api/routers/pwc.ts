@@ -1,38 +1,40 @@
 import { createTRPCRouter, publicProcedure } from "@/server/api/trpc";
-import { fetchLatestPwcResults, type PwcResults } from "@/server/pwc";
-import { kv } from "@vercel/kv";
+import {
+  fetchLatestPwcResults,
+  getPwcPilots,
+  type PwcResults,
+} from "@/server/pwc";
 import { z } from "zod";
 
 export const pwcRouter = createTRPCRouter({
   current: publicProcedure.query(async () => {
     const { event, task } = await getLatestResults();
-    return { event, task };
+    const pilots = event
+      ? await getPwcPilots(event).catch((error) => {
+          console.error(error);
+          return null;
+        })
+      : null;
+    return { event, task, pilots };
   }),
   position: publicProcedure
     .input(z.object({ pilotNumber: z.string().regex(/^\d+$/) }))
     .query(({ input }) => getPilotPosition(input.pilotNumber)),
 });
 
-const cacheKey = "pwc:latest";
+// Share one fetch per minute across pilots on this server, including concurrent requests.
+let latest: { expiresAt: number; results: Promise<PwcResults> } | undefined;
 
-// Keep the selected task and every pilot's score together for one refresh cycle.
-async function getLatestResults() {
-  const hasCache = process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN;
-  if (!hasCache) return fetchLatestPwcResults();
+function getLatestResults() {
+  const now = Date.now();
+  if (latest && now < latest.expiresAt) return latest.results;
 
-  try {
-    const cached = await kv.get<PwcResults>(cacheKey);
-    if (cached) return cached;
-  } catch (error) {
-    console.error(error);
-  }
-
-  const results = await fetchLatestPwcResults();
-  try {
-    await kv.set(cacheKey, results, { ex: 60 });
-  } catch (error) {
-    console.error(error);
-  }
+  const results = fetchLatestPwcResults().catch((error: unknown) => {
+    // Let the next request retry immediately if scoring was unavailable.
+    if (latest?.results === results) latest = undefined;
+    throw error;
+  });
+  latest = { expiresAt: now + 60_000, results };
   return results;
 }
 

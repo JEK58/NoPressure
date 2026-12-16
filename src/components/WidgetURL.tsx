@@ -3,9 +3,10 @@ import { BiCheck } from "react-icons/bi";
 import { BsCheck2Circle } from "react-icons/bs";
 interface Props {
   url: string;
+  showDivider?: boolean;
 }
 
-const WidgetURL = ({ url }: Props) => {
+const WidgetURL = ({ url, showDivider = true }: Props) => {
   const [feedback, setFeedback] = useState(false);
 
   const copyToClipboard = () => {
@@ -18,10 +19,11 @@ const WidgetURL = ({ url }: Props) => {
 
   return (
     <>
-      {/* Divider */}
-      <div className="divider mt-7 px-1 before:bg-base-300 after:bg-base-300">
-        <BiCheck className="text-5xl text-secondary" />
-      </div>
+      {showDivider && (
+        <div className="divider mt-7 px-1 before:bg-base-300 after:bg-base-300">
+          <BiCheck className="text-5xl text-secondary" />
+        </div>
+      )}
 
       <h3 className="mt-3 text-lg font-semibold">Widget URL</h3>
 

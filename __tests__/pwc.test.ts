@@ -1,12 +1,15 @@
 /** @jest-environment node */
 
-import { getPilotPosition, pwcRouter } from "@/server/api/routers/pwc";
+import type * as PwcRouterModule from "@/server/api/routers/pwc";
 import { fetchLatestPwcResults, getPwcEvents } from "@/server/pwc";
-import { kv } from "@vercel/kv";
 
-jest.mock("@vercel/kv", () => ({
-  kv: { get: jest.fn(), set: jest.fn() },
-}));
+let router: typeof PwcRouterModule;
+
+beforeEach(async () => {
+  // Start each test with a fresh server cache.
+  jest.resetModules();
+  router = await import("@/server/api/routers/pwc");
+});
 
 const index = "https://scoring.pwca.org/";
 const eventUrl = index + "superfinal-2025/";
@@ -21,6 +24,12 @@ const tasks = `
   <a href="task10f.html">Female</a>
   <a href="task10t.html">Teams</a>
   <a href="ranking0.html">Overall</a>`;
+const roster = `
+  <table class="result">
+    <tr><th>#</th><th>Id</th><th>Name</th></tr>
+    <tr><td>1</td><td>44</td><td>María  López</td></tr>
+    <tr><td>44</td><td>0717</td><td>Alex Smith</td></tr>
+  </table>`;
 const standings = `
   <table class="result">
     <tr><th>#</th><th>Id</th><th>Name</th><th>Lead.<br>points</th><th>Total<br>points</th></tr>
@@ -32,6 +41,7 @@ function mockScoring(pages: Record<string, string | number> = {}) {
   const site: Record<string, string | number> = {
     [index]: events,
     [eventUrl]: tasks,
+    [eventUrl + "pilots.html"]: roster,
     [eventUrl + "task10.html"]: standings,
     ...pages,
   };
@@ -89,7 +99,9 @@ it("uses the latest date and keeps a live rank before leading points are availab
         <tr><td>44</td><td>6</td><td>Flying</td></tr>
       </table>`,
   });
-  await expect(getPilotPosition("0044")).resolves.toEqual({ position: "6" });
+  await expect(router.getPilotPosition("0044")).resolves.toEqual({
+    position: "6",
+  });
 });
 
 it("skips missing or unscored days, alerts and non-pilot tables", async () => {
@@ -121,9 +133,21 @@ it("skips missing or unscored days, alerts and non-pilot tables", async () => {
   expect(scores["45"]).toEqual({ position: "3" });
 });
 
-it("does not reuse another competition's results before the first task", async () => {
+it("identifies pilots by PWC Id before the first task without reusing older scores", async () => {
   mockScoring({ [eventUrl]: '<a href="pilots.html">List of pilots</a>' });
-  await expect(getPilotPosition("44")).resolves.toEqual({ position: "?" });
+  const { pilots, task } = await router.pwcRouter.createCaller({}).current();
+  expect(task).toBeNull();
+  expect(pilots).toEqual({ 44: "María López", 717: "Alex Smith" });
+  await expect(router.getPilotPosition("44")).resolves.toEqual({
+    position: "?",
+  });
+});
+
+it("keeps the task available when the pilot list is missing", async () => {
+  mockScoring({ [eventUrl + "pilots.html"]: 404 });
+  const current = await router.pwcRouter.createCaller({}).current();
+  expect(current.pilots).toBeNull();
+  expect(current.task?.number).toBe(10);
 });
 
 it("shares the selected task across pilots and never looks up an absent pilot on a different day", async () => {
@@ -133,17 +157,15 @@ it("shares the selected task across pilots and never looks up an absent pilot on
     KV_REST_API_TOKEN: "mock",
   });
   const fetchMock = mockScoring();
-  const caller = pwcRouter.createCaller({});
-  const current = await caller.current();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(1000);
+  const caller = router.pwcRouter.createCaller({});
+  const [current, score] = await Promise.all([
+    caller.current(),
+    caller.position({ pilotNumber: "44" }),
+  ]);
   expect(current.task?.number).toBe(10);
   expect(current).not.toHaveProperty("scores");
-  expect(kv.set).toHaveBeenCalledWith(
-    "pwc:latest",
-    expect.objectContaining(current),
-    { ex: 60 },
-  );
-  jest.mocked(kv.get).mockResolvedValue(jest.mocked(kv.set).mock.calls[0]?.[1]);
-  await expect(caller.position({ pilotNumber: "44" })).resolves.toEqual({
+  expect(score).toEqual({
     position: "1",
     leadingPoints: "166.2",
     percentage: "100",
@@ -151,10 +173,16 @@ it("shares the selected task across pilots and never looks up an absent pilot on
   await expect(caller.position({ pilotNumber: "1" })).resolves.toEqual({
     position: "?",
   });
-  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+  clock.mockReturnValue(61_000);
+  await expect(router.getPilotPosition("44")).resolves.toEqual(score);
+  expect(fetchMock).toHaveBeenCalledTimes(7);
 });
 
-it("propagates upstream errors instead of treating them as a new score", async () => {
-  mockScoring({ [eventUrl + "task10.html"]: 503 });
-  await expect(getPilotPosition("44")).rejects.toThrow("503");
+it("retries after an upstream error without caching the failure", async () => {
+  mockScoring().mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(router.getPilotPosition("44")).rejects.toThrow("503");
+  await expect(router.getPilotPosition("44")).resolves.toMatchObject({
+    position: "1",
+  });
 });

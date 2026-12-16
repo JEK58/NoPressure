@@ -81,6 +81,58 @@ function getTasks($: CheerioAPI, eventUrl: string) {
   });
 }
 
+const pilotLists = new Map<
+  string,
+  { expiresAt: number; pilots: Promise<Record<number, string> | null> }
+>();
+
+export async function getPwcPilots(event: PwcEvent) {
+  const now = Date.now();
+  for (const [id, entry] of pilotLists) {
+    if (entry.expiresAt <= now) pilotLists.delete(id);
+  }
+  const cached = pilotLists.get(event.id);
+  if (cached) return cached.pilots;
+
+  // Share in-flight requests too, but let the next poll retry a failed fetch.
+  const entry = { expiresAt: now + 5 * 60_000, pilots: fetchPwcPilots(event) };
+  pilotLists.set(event.id, entry);
+  try {
+    const pilots = await entry.pilots;
+    if (!pilots) entry.expiresAt = now + 60_000;
+    return pilots;
+  } catch (error) {
+    if (pilotLists.get(event.id) === entry) pilotLists.delete(event.id);
+    throw error;
+  }
+}
+
+async function fetchPwcPilots(event: PwcEvent) {
+  const url = new URL(`${event.id}/pilots.html`, indexUrl);
+  const $ = await fetchPage(url.href);
+  if (!$) return null;
+
+  // The roster includes registered pilots even before the first task is scored.
+  const pilots: Record<number, string> = {};
+  for (const table of $("table.result")) {
+    const headers = $(table)
+      .find("th")
+      .map((_, th) => $(th).text().trim().toLowerCase())
+      .get();
+    const id = headers.indexOf("id");
+    const name = headers.indexOf("name");
+    if (id < 0 || name < 0) continue;
+
+    for (const row of $(table).find("tr")) {
+      const cells = $(row).children("td");
+      const number = cells.eq(id).text().trim();
+      const pilot = cells.eq(name).text().trim().replace(/\s+/g, " ");
+      if (/^\d+$/.test(number) && pilot) pilots[Number(number)] = pilot;
+    }
+  }
+  return Object.keys(pilots).length ? pilots : null;
+}
+
 function getScores($: CheerioAPI) {
   const scores: Record<number, Score> = {};
   for (const table of $("table.result")) {
